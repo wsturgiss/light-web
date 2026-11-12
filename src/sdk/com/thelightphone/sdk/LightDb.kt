@@ -9,8 +9,11 @@ import kotlin.reflect.KClass
  * against SQLite in the browser (see lightweb.openWebDatabase). Reified because Room's web
  * builder is; tools call it with `Foo::class.java`, which is the KClass here.
  */
-inline fun <reified T : RoomDatabase> SealedLightContext.buildDatabase(dbClass: KClass<T>, dbName: String?): T =
-    openDatabase(dbName ?: dbClass.simpleName ?: "db") { Room.databaseBuilder<T>(it) }
+inline fun <reified T : RoomDatabase> SealedLightContext.buildDatabase(
+    dbClass: KClass<T>,
+    dbName: String?,
+    noinline configure: RoomDatabase.Builder<T>.() -> RoomDatabase.Builder<T> = { this },
+): T = openDatabase(dbName ?: dbClass.simpleName ?: "db") { Room.databaseBuilder<T>(it).configure() }
 
 @PublishedApi
 internal fun <T : RoomDatabase> SealedLightContext.openDatabase(name: String, builder: (fileName: String) -> RoomDatabase.Builder<T>): T =

@@ -1,22 +1,14 @@
 package com.thelightphone.sdk
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.thelightphone.sdk.ui.LightBarButton
-import com.thelightphone.sdk.ui.LightIcons
-import com.thelightphone.sdk.ui.LightText
-import com.thelightphone.sdk.ui.LightTextVariant
-import com.thelightphone.sdk.ui.LightTopBar
-import com.thelightphone.sdk.ui.LightTopBarCenter
+import com.thelightphone.sdk.ui.LightBarcodeFormats
+import com.thelightphone.sdk.ui.LightCodeScanner
+import com.thelightphone.sdk.ui.LightScannedBarcode
 
 /**
- * The SDK's QR code scanner. On the phone it's the camera with ML Kit; light-web has neither
- * (the SDK's version is excluded from the build), so this says so and offers the way back.
- * [onScanned] is never called.
+ * The SDK client's QR wrapper around [LightCodeScanner]. There's no camera permission to ask for
+ * in the browser, and the scanner only says it can't scan, so [onScanned] is never called.
  */
 @Composable
 fun LightQrCodeScanner(
@@ -24,16 +16,19 @@ fun LightQrCodeScanner(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = "Scan QR Code",
+    formats: List<Int> = LightBarcodeFormats.QR_ONLY,
+    onScannedBarcode: ((LightScannedBarcode) -> Unit)? = null,
 ) {
-    Column(modifier.fillMaxSize()) {
-        LightTopBar(
-            leftButton = LightBarButton.LightIcon(icon = LightIcons.BACK, onClick = onBack),
-            center = LightTopBarCenter.Text(title),
-        )
-        LightText(
-            "Scanning a QR code needs the phone's camera, which isn't available in the browser.",
-            LightTextVariant.Paragraph,
-            modifier = Modifier.padding(16.dp),
-        )
-    }
+    LightCodeScanner(
+        onBack = onBack,
+        modifier = modifier,
+        title = title,
+        checkCameraPermission = { Result.success(false) },
+        launchCameraPermissionRequest = {},
+        formats = formats,
+        onScannedBarcode = { scanned ->
+            val rich = onScannedBarcode
+            if (rich != null) rich(scanned) else if (scanned.format == LightBarcodeFormats.QR) onScanned(scanned.value)
+        },
+    )
 }

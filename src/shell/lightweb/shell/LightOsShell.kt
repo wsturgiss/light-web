@@ -130,8 +130,9 @@ fun LightOsShell() {
         }
     }
 
-    // On a link to one tool (see onlyTool), it opens as soon as the shell is ready.
-    var opening by remember { mutableStateOf(onlyTool) }
+    // On a link to one tool (see onlyTool), it opens as soon as the shell is ready, unless the page
+    // reloaded because that tool stopped: opening it again would stop it again, reloading forever.
+    var opening by remember { mutableStateOf(onlyTool?.takeUnless { it.name == CrashGuard.lastCrash?.tool }) }
     LaunchedEffect(state, opening) {
         val tool = opening
         if (state == ShellState.Home && tool != null) {

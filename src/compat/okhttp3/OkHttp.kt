@@ -64,6 +64,7 @@ fun interface Interceptor {
     interface Chain {
         fun request(): Request
         fun proceed(request: Request): Response
+        fun call(): Call
     }
 }
 
@@ -186,6 +187,14 @@ class MediaType private constructor(private val text: String, val type: String, 
 /** An http(s) URL, parsed as far as light-amp asks of one. */
 class HttpUrl private constructor(private val text: String, val scheme: String, val host: String, val port: Int) {
     val isHttps: Boolean get() = scheme == "https"
+
+    /** The path as written, percent-escapes kept: `/a/b` of `http://h/a/b?q`, or `/`. */
+    val encodedPath: String get() {
+        val afterHost = text.indexOf('/', text.indexOf("://") + 3)
+        if (afterHost < 0) return "/"
+        val end = text.indexOfAny(charArrayOf('?', '#'), afterHost).let { if (it < 0) text.length else it }
+        return text.substring(afterHost, end)
+    }
 
     override fun toString() = text
     override fun equals(other: Any?) = other is HttpUrl && other.text == text

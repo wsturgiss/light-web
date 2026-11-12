@@ -200,13 +200,16 @@ open class AccessOrderLinkedHashMap<K, V>(
     }
 
     override fun put(key: K, value: V): V? {
-        val previous = map.remove(key)
-        map[key] = value
-        if (previous == null) {
-            val eldest = map.entries.first()
-            if (removeEldestEntry(eldest)) map.remove(eldest.key)
+        if (map.containsKey(key)) {
+            // Replacing keeps an entry's place, unless in access order, where it's an access.
+            val previous = if (accessOrder) map.remove(key) else map[key]
+            map[key] = value
+            return previous
         }
-        return previous
+        map[key] = value
+        val eldest = map.entries.first()
+        if (removeEldestEntry(eldest)) map.remove(eldest.key)
+        return null
     }
 
     override fun remove(key: K): V? = map.remove(key)
@@ -214,3 +217,29 @@ open class AccessOrderLinkedHashMap<K, V>(
 
     protected open fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean = false
 }
+
+/** `java.lang.Runtime`: memory is the JS heap's size where the browser reports it (Chrome), else 0. */
+class JvmRuntime private constructor() {
+    fun totalMemory(): Long = jsHeapBytes()
+    fun freeMemory(): Long = 0
+    fun maxMemory(): Long = jsHeapBytes()
+    fun availableProcessors(): Int = 1
+
+    companion object {
+        private val runtime = JvmRuntime()
+        fun getRuntime(): JvmRuntime = runtime
+    }
+}
+
+private fun jsHeapBytes(): Long = performanceMemoryBytes().toLong()
+
+private fun performanceMemoryBytes(): Double = js("(performance.memory && performance.memory.totalJSHeapSize) || 0")
+
+/** `java.lang.StackTraceElement`. Kotlin/Wasm has no structured stack frames, so none are made. */
+class JvmStackTraceElement(
+    val className: String,
+    val methodName: String,
+    val fileName: String?,
+    val lineNumber: Int,
+)
+

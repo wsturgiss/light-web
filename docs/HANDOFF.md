@@ -26,15 +26,24 @@ per-tool shim in `src/tools/<tool>`, or by excluding an upstream file and writin
 in `src/sdk`. A few exact text rewrites of the *copied* sources are allowed (`rewrites` in
 `build.gradle.kts`); each fails the build if it stops matching.
 
-## Where things stand (2026-10-12)
+## Where things stand (2026-11-12)
 
 - **Tools:** light-dnd, light-training, light-reader and light-amp all run, unchanged, from
-  `main`. Source repo is public: https://github.com/wsturgiss/light-web.
+  `main`, on SDK v0.2.7 (keyboard v0.0.19). All but light-dnd build from git worktrees detached
+  at `main`, so the working checkouts can stay on feature branches; see `gradle.properties`:
+  `../light-training-main` (4f15ffd), `../light-reader-main` (39aa4f3), `../light-amp-main`
+  (upstream sublunarian/light-amp `main`, 8b4c353, amp 0.9.2), `../light-sdk-release` (v0.2.7).
+  Source repo is public: https://github.com/wsturgiss/light-web.
 - **Public demo:** https://light-web-9hi.pages.dev (Cloudflare Pages, with a relay; see
   "Hosting"). Links to one tool: `/dnd`, `/training`, `/reader`, `/amp` (or `/light-dnd`...).
-- **light-amp:** Subsonic (Navidrome's demo) and Will's Plex work end to end, locally and on the
-  demo: link, sync, artwork, playback. It's taken although its light-sdk submodule is between
-  v0.1.1 and v0.2.0 (see SDK policy). light-amp-fork itself is untouched.
+- **light-amp:** on upstream `main` (0.9.2), Navidrome's demo links, syncs, shows covers and
+  plays, locally and on the demo (2026-11-12). Plex not rechecked since the fork's `main`. amp
+  now streams only through its loopback `StreamProxy`, which a page can't open, so light-web
+  replaces it (`src/replaced/amp`) with one that hands the browser the server's address; also
+  replaced: AirPlay (no speakers), the on-phone log (console), `LatinLetters` (no ICU). The
+  fork's `main` and upstream's each have a different schema 14 for amp's library database, so
+  a browser that ran the fork's amp crashes opening upstream's ("Migration didn't properly
+  handle: tracks"); clearing amp's database in that browser fixes it.
 - **Running on Will's machine:** `node tool/serve.mjs build/dist/wasmJs/productionExecutable 8765
   --allow-host 192.168.200.124` (detached; restart it after changing `serve.mjs`). Its process is
   named `node-MainThread`, so find it by port (`ss -ltnp`), not `pgrep -x node`.
@@ -101,7 +110,7 @@ cd deploy && npx wrangler pages deploy
 ### Shape of the project
 
 - **SDK policy** (Will, 2026-10-11): tools build against the latest light-sdk release
-  (`lightSdk.dir=../light-sdk`, a clone at the latest tag, v0.2.0). A tool on an older SDK the
+  (`lightSdk.dir=../light-sdk-release`, a worktree at the latest tag). A tool on an older SDK the
   release contains is taken and compiled against the latest; one on an SDK the release doesn't
   contain (newer, forked, edited vendored files) is rejected. `checkSdkVersions`
   (`tool/sdk-version.mjs`) enforces it: a tool's version comes from its light-sdk submodule's tag
@@ -214,6 +223,8 @@ the tool's own sources and it runs on real SQLite.
 - `src/shell`: the LightOS stand-in: screen and scaling, tool picker (`Home.kt`), single-tool
   links (`Tools.kt`), `TabLock`, `CrashGuard`, `MouseAsTouch`, the bar under the screen.
 - `src/tools`: per-tool shims: `amp/AmpDemoSeed.kt`, `DemoSeeds.kt`, and `crashtest`.
+- `src/replaced/<pack>`: web versions of a tool's files that `toolExcludes` leaves out, synced
+  into the tool's sources only when that tool is built.
 - `src/templates/JvmBuiltins.kt.template`: JVM names used without an import.
 - `src/web`: the page (`<base href="/">`, so tool paths load from the root) and the SQLite worker.
 - `deploy/`: the Cloudflare Pages project: `functions/proxy.js` (the relay), `wrangler.toml`,
@@ -240,6 +251,9 @@ tool's assets, plus 0.58 MB of SQLite when a tool opens a database.
 - **amp on the demo pauses during its first minute.** Its first sync keeps Navidrome's shared
   demo server busy; amp's 6 s reachability check times out, it turns streaming off, then back on
   once the check answers. Steady afterwards. Same on a phone against that server.
+- **amp's Plex transcodes:** the web `StreamProxy` starts the transcode decision a stream needs
+  (`wrap`'s `prepare`) but can't hold the browser's fetch until it's settled, as the loopback
+  one does; a Plex stream that needs one may fail its first try.
 - **Plex advertises Docker bridge addresses** (172.17/18.x) that both proxies rightly refuse.
 - Kotlin 2.3.20's wasm compiler intermittently crashes reading its own previous output;
   `compileKotlinWasmJs` deletes it first. If it recurs: `rm -rf build/kotlin build/classes`.

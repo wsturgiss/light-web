@@ -66,11 +66,24 @@ val rewrites = mapOf(
     "amp/com/sublunar/amp/data/AppSettings.kt" to listOf(
         "p.remove(" to "lightweb.removePreference(p, ",
     ),
-    // Kotlin/Wasm's LinkedHashMap is final and has no access order; light-amp's loopback proxy
-    // subclasses java.util's for an LRU table (see AccessOrderLinkedHashMap).
-    "amp/com/sublunar/amp/data/StreamProxy.kt" to listOf(
-        "object : LinkedHashMap<String, String>(256, 0.75f, true) {" to
-            "object : lightweb.compat.AccessOrderLinkedHashMap<String, String>(256, 0.75f, true) {",
+    // Kotlin/Wasm's LinkedHashMap is final and has no access order; light-amp subclasses
+    // java.util's for LRU tables (see AccessOrderLinkedHashMap).
+    "amp/com/sublunar/amp/data/LyricsRepository.kt" to listOf(
+        "object : LinkedHashMap<Pair<String, String>, Outcome>(16, 0.75f, true) {" to
+            "object : lightweb.compat.AccessOrderLinkedHashMap<Pair<String, String>, Outcome>(16, 0.75f, true) {",
+        // The JVM's parameter is a platform type; AccessOrderLinkedHashMap's is nullable, as Java's.
+        "removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, Outcome>)" to
+            "removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, Outcome>?)",
+    ),
+    "amp/com/sublunar/amp/playback/TrackSources.kt" to listOf(
+        "object : LinkedHashMap<String, StreamFormat>(16, 0.75f, true) {" to
+            "object : lightweb.compat.AccessOrderLinkedHashMap<String, StreamFormat>(16, 0.75f, true) {",
+        "removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamFormat>)" to
+            "removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamFormat>?)",
+    ),
+    "amp/com/sublunar/amp/playback/ServerReports.kt" to listOf(
+        "object : LinkedHashMap<String, Int>() {" to
+            "object : lightweb.compat.AccessOrderLinkedHashMap<String, Int>() {",
     ),
     // The SDK's text editor with the embedded LP3 keyboard becomes LightTextInputEditorLp3; the
     // public LightTextInputEditor (src/sdk) picks it or a plain text field by DeviceMode.
@@ -108,6 +121,28 @@ fun toRoom3(source: String, path: String): String {
 }
 
 /**
+ * Upstream tool files left out of the build, by pack name. Each has a web version at the same
+ * path under src/replaced/<pack>, declaring what the rest of the tool uses of it.
+ */
+val toolExcludes = mapOf(
+    "amp" to listOf(
+        // AirPlay speakers: mDNS over UDP multicast, RTSP and RTP sockets, MediaCodec and
+        // AudioTrack. A page has none of them; the web AirPlayFamily finds no speakers.
+        "com/sublunar/amp/playback/output/airplay/**",
+        // The on-phone log: a writer thread blocking on a queue, files, the JVM's crash handler.
+        // The web Log writes to the browser console.
+        "com/sublunar/amp/log/Log.kt",
+        "com/sublunar/amp/log/LogStore.kt",
+        // A loopback ServerSocket the player streams through. The web StreamProxy hands the
+        // browser's player the server's address instead.
+        "com/sublunar/amp/data/StreamProxy.kt",
+        // Android's ICU transliterator; the browser has none, so lyrics are never offered in
+        // Latin letters.
+        "com/sublunar/amp/data/LatinLetters.kt",
+    ),
+)
+
+/**
  * Upstream sources, compiled as they are. What's excluded here is replaced by a web version
  * under src/ (see README.md, "How a tool gets to the browser").
  */
@@ -117,8 +152,8 @@ val syncUpstreamSources by tasks.registering(Sync::class) {
     from(lightSdk.resolve("sdk/ui/src/main/kotlin")) {
         into("ui")
         exclude(
-            "**/LightHapticFeedback.kt",  // Vibrator
-            "**/LightQrCodeScanner.kt",   // CameraX + ML Kit
+            "**/LightVibrator.kt",        // Vibrator
+            "**/LightCodeScanner.kt",     // CameraX + ML Kit
         )
     }
     from(lightKeyboard.resolve("ui/src/main/java")) {
@@ -128,7 +163,14 @@ val syncUpstreamSources by tasks.registering(Sync::class) {
             "**/HardwareKeyboardInput.kt", // reads Android InputDevices
         )
     }
-    for (p in toolPacks) from(p.tool!!.resolve("src/main/kotlin")) { into(p.name) }
+    for (p in toolPacks) {
+        from(p.tool!!.resolve("src/main/kotlin")) {
+            into(p.name)
+            exclude(toolExcludes[p.name].orEmpty())
+        }
+        // Web versions of the files toolExcludes leaves out, compiled only with their tool.
+        from("src/replaced/${p.name}") { into(p.name) }
+    }
     into(generated.map { it.dir("upstream") })
 
     doLast {

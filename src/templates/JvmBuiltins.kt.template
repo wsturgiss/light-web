@@ -71,6 +71,9 @@ internal fun ByteArray.inputStream(): java.io.InputStream = java.io.ByteArrayInp
 /** kotlin.io's `InputStream.copyTo`, JVM-only. */
 internal fun java.io.InputStream.copyTo(out: java.io.OutputStream, bufferSize: Int = 8192): Long = lightweb.compat.copyStream(this, out, bufferSize)
 
+/** kotlin.io's `InputStream.buffered()`, JVM-only. */
+internal fun java.io.InputStream.buffered(bufferSize: Int = 8192): java.io.BufferedInputStream = java.io.BufferedInputStream(this, bufferSize)
+
 /** kotlin.io's `OutputStream.buffered()`, JVM-only. */
 internal fun java.io.OutputStream.buffered(bufferSize: Int = 8192): java.io.BufferedOutputStream = java.io.BufferedOutputStream(this, bufferSize)
 
@@ -113,3 +116,30 @@ internal fun <K, V> MutableMap<K, V>.putIfAbsent(key: K, value: V): V? = get(key
 
 /** java.util.Map.computeIfAbsent, a JVM default method. */
 internal fun <K, V> MutableMap<K, V>.computeIfAbsent(key: K, mappingFunction: (K) -> V): V = get(key) ?: mappingFunction(key).also { put(key, it) }
+
+/** `java.lang.Runtime`. */
+internal typealias Runtime = lightweb.compat.JvmRuntime
+
+/** `java.lang.StackTraceElement`. */
+internal typealias StackTraceElement = lightweb.compat.JvmStackTraceElement
+
+/** `Throwable.stackTrace`: always empty, as Kotlin/Wasm has no structured frames to give; setting it does nothing. */
+internal var Throwable.stackTrace: Array<StackTraceElement>
+    get() = emptyArray()
+    set(@Suppress("UNUSED_PARAMETER") value) {}
+
+/** kotlin.io's `InputStream.bufferedReader()`, JVM-only: the stream read whole and decoded. */
+internal fun java.io.InputStream.bufferedReader(charset: java.nio.charset.Charset = java.nio.charset.Charset.UTF_8): java.io.Reader =
+    java.io.StringReader(charset.decode(readBytes()))
+
+
+/** java.util.Map.merge, a JVM default method: [value] if [key] is unmapped, else [remapping] of both; null removes. */
+internal fun <K, V : Any> MutableMap<K, V>.merge(key: K, value: V, remapping: (V, V) -> V?): V? {
+    val old = get(key)
+    val new = if (old == null) value else remapping(old, value)
+    if (new == null) remove(key) else put(key, new)
+    return new
+}
+
+/** kotlin.collections' `toSortedSet()`, JVM-only: a sorted copy, as a set. */
+internal fun <T : Comparable<T>> Iterable<T>.toSortedSet(): Set<T> = sorted().toCollection(LinkedHashSet())

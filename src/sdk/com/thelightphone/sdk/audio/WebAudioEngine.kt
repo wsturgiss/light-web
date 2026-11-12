@@ -40,6 +40,7 @@ internal class WebAudioEngine(private val assetPack: String) {
     val durationMs = MutableStateFlow(0L)
     val isPlaying = MutableStateFlow(false)
     val currentIndex = MutableStateFlow(NO_MEDIA_ITEM)
+    val queue = MutableStateFlow<List<LightQueueItem>>(emptyList())
     val error = MutableStateFlow<LightAudioError?>(null)
     val deviceVolume = MutableStateFlow(1f)
 
@@ -51,9 +52,6 @@ internal class WebAudioEngine(private val assetPack: String) {
         set(value) { field = value; applyVolume() }
     var speed = 1f
         set(value) { field = value; audio.playbackRate = value.toDouble() }
-
-    /** The handle that hears this engine's callbacks: the one most recently attached. */
-    var listener: LightAudioPlayer? = null
 
     val itemCount: Int get() = items.size
     val isSeekable: Boolean get() = hasSeekableRange(audio) && audio.duration.isFinite()
@@ -76,6 +74,7 @@ internal class WebAudioEngine(private val assetPack: String) {
     fun setQueue(newItems: List<LightAudioItem>, startIndex: Int, startPositionMs: Long) {
         items.clear()
         items.addAll(newItems)
+        queueChanged()
         if (items.isEmpty()) {
             unload()
             currentIndex.value = NO_MEDIA_ITEM
@@ -86,6 +85,7 @@ internal class WebAudioEngine(private val assetPack: String) {
 
     fun addItems(newItems: List<LightAudioItem>) {
         items.addAll(newItems)
+        queueChanged()
         if (!validIndex && items.isNotEmpty()) load(0, 0)
     }
 
@@ -93,6 +93,7 @@ internal class WebAudioEngine(private val assetPack: String) {
         val at = index.coerceIn(0, items.size)
         items.add(at, item)
         if (!validIndex) load(0, 0) else if (at <= currentIndex.value) currentIndex.value++
+        queueChanged()
     }
 
     fun replaceRange(fromIndex: Int, toIndex: Int, newItems: List<LightAudioItem>) {
@@ -107,6 +108,7 @@ internal class WebAudioEngine(private val assetPack: String) {
             // The playing item was in the replaced range: as media3, move to what took its place.
             else -> if (items.isEmpty()) { unload(); currentIndex.value = NO_MEDIA_ITEM } else load(minOf(current, items.lastIndex), 0)
         }
+        queueChanged()
     }
 
     fun removeItem(index: Int) {
@@ -118,6 +120,7 @@ internal class WebAudioEngine(private val assetPack: String) {
             index < current -> currentIndex.value = current - 1
             index == current -> load(minOf(index, items.lastIndex), 0)
         }
+        queueChanged()
     }
 
     fun moveItem(from: Int, to: Int) {
@@ -130,6 +133,7 @@ internal class WebAudioEngine(private val assetPack: String) {
             from > current && to <= current -> current + 1
             else -> current
         }
+        queueChanged()
     }
 
     // --- Transport --------------------------------------------------------------------------
@@ -188,11 +192,21 @@ internal class WebAudioEngine(private val assetPack: String) {
         audio.pause()
         unload()
         items.clear()
+        queue.value = emptyList()
         currentIndex.value = NO_MEDIA_ITEM
-        listener = null
     }
 
     // --- Inside -----------------------------------------------------------------------------
+
+    /** After a queue edit: [queue] again, and an error's index moved to where its item now is. */
+    private fun queueChanged() {
+        queue.value = items.map { LightQueueItem(it.stableId(), it.metadata) }
+        val e = error.value ?: return
+        val id = e.itemId ?: return
+        val index = if (items.getOrNull(currentIndex.value)?.stableId() == id) currentIndex.value
+        else items.indexOfFirst { it.stableId() == id }
+        error.value = e.copy(itemIndex = index.takeIf { it >= 0 } ?: NO_MEDIA_ITEM)
+    }
 
     private fun load(index: Int, startPositionMs: Long) {
         val item = items[index]
@@ -258,7 +272,6 @@ internal class WebAudioEngine(private val assetPack: String) {
             repeatMode == Player.REPEAT_MODE_ONE -> {
                 audio.currentTime = 0.0
                 startPlaying()
-                listener?.onItemRepeated?.invoke()
             }
             currentIndex.value + 1 in items.indices -> load(currentIndex.value + 1, 0)
             repeatMode == Player.REPEAT_MODE_ALL && items.isNotEmpty() -> load(0, 0)
@@ -312,8 +325,7 @@ internal class WebAudioEngine(private val assetPack: String) {
 
     private fun fail(gen: Int, e: PlaybackException) {
         if (gen != generation) return
-        error.value = LightAudioError(kindFor(e.errorCode), e.errorCodeName, currentIndex.value)
-        listener?.onPlaybackError?.invoke(e)
+        error.value = LightAudioError(kindFor(e.errorCode), e.errorCodeName, currentIndex.value, items.getOrNull(currentIndex.value)?.stableId())
     }
 
     private fun updatePosition() {
@@ -369,3 +381,10 @@ private fun objectUrlFor(bytes: org.khronos.webgl.Uint8Array): String = js("URL.
 private fun revokeObjectUrl(url: String): Unit = js("URL.revokeObjectURL(url)")
 
 private fun encodeUriComponent(s: String): String = js("encodeURIComponent(s)")
+
+/** As the SDK's: the item's [LightAudioItem.id], or its location when identity is location. */
+internal fun LightAudioItem.stableId(): String = id ?: when (val s = source) {
+    is LightAudioSource.FileSource -> "file://" + s.file.path
+    is LightAudioSource.AssetSource -> "asset:///" + s.assetPath.trimStart('/')
+    is LightAudioSource.UrlSource -> s.url
+}
