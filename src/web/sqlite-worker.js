@@ -20,10 +20,16 @@ import sqlite3InitModule from "./sqlite/index.mjs";
 // SQLite's type codes, as androidx.sqlite's SQLITE_DATA_* constants.
 const SQLITE_NULL = 5;
 
+const POOL_FILES = 64;
+
 const ready = (async () => {
     const sqlite3 = await sqlite3InitModule();
     try {
         const pool = await sqlite3.installOpfsSAHPoolVfs({ name: "lightweb" });
+        // The pool has a fixed number of files (6 when first made), and every database and its
+        // journal takes one; creating a file past that fails with SQLITE_CANTOPEN. Grown here,
+        // never shrunk, so it stays well ahead of the tools' databases.
+        await pool.reserveMinimumCapacity(POOL_FILES);
         // ?drop=<tool id>: that tool's databases are deleted first (see dropDatabasesOnNextLoad).
         const drop = new URL(self.location.href).searchParams.get("drop");
         if (drop) {
@@ -49,7 +55,10 @@ async function handle(data) {
     switch (data.cmd) {
         case "open": {
             const id = nextId++;
-            databases.set(id, new pool.OpfsSAHPoolDb("/" + data.fileName));
+            const db = new pool.OpfsSAHPoolDb("/" + data.fileName);
+            // Temporary tables and sort files in memory: in OPFS each would take a pool file.
+            db.exec("PRAGMA temp_store = MEMORY");
+            databases.set(id, db);
             return { databaseId: id };
         }
         case "prepare": {
