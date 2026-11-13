@@ -6,6 +6,7 @@ import androidx.sqlite.driver.web.WebWorkerSQLiteDriver
 import androidx.sqlite.execSQL
 import co.touchlab.kermit.Logger
 import kotlinx.browser.localStorage
+import kotlinx.browser.sessionStorage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -39,8 +40,28 @@ fun <T : RoomDatabase> openWebDatabase(toolId: String, name: String, builder: (f
 
 private val openDatabases = HashMap<String, RoomDatabase>()
 
-/** One worker, so one SQLite, for every database on the page. Started when the first one opens. */
-private val driver by lazy { WebWorkerSQLiteDriver(Worker("sqlite-worker.js", WorkerOptions(type = WorkerType.MODULE, credentials = RequestCredentials.SAME_ORIGIN))) }
+/**
+ * One worker, so one SQLite, for every database on the page. Started when the first one opens.
+ * It deletes the files of the tool named by dropDatabasesOnNextLoad, if any, before opening any.
+ */
+private val driver by lazy {
+    val drop = runCatching { sessionStorage.getItem(DROP_KEY)?.also { sessionStorage.removeItem(DROP_KEY) } }.getOrNull()
+    val url = if (drop == null) "sqlite-worker.js" else "sqlite-worker.js?drop=${encodeURIComponent(drop)}"
+    WebWorkerSQLiteDriver(Worker(url, WorkerOptions(type = WorkerType.MODULE, credentials = RequestCredentials.SAME_ORIGIN)))
+}
+
+private const val DROP_KEY = "lightweb:drop-databases"
+
+/**
+ * Deletes the tool's databases (every file under `<tool id>/`) when the page next loads, before
+ * any is opened. For a database an older build stored that the tool's Room schema can't migrate;
+ * the page must reload, since the SQLite worker holds the files while it runs.
+ */
+fun dropDatabasesOnNextLoad(toolId: String) {
+    runCatching { sessionStorage.setItem(DROP_KEY, toolId) }
+}
+
+private fun encodeURIComponent(s: String): String = js("encodeURIComponent(s)")
 
 /**
  * Brings over what light-web saved before it had Room: a tool's tables as JSON in localStorage

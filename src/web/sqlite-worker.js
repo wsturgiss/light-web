@@ -24,6 +24,16 @@ const ready = (async () => {
     const sqlite3 = await sqlite3InitModule();
     try {
         const pool = await sqlite3.installOpfsSAHPoolVfs({ name: "lightweb" });
+        // ?drop=<tool id>: that tool's databases are deleted first (see dropDatabasesOnNextLoad).
+        const drop = new URL(self.location.href).searchParams.get("drop");
+        if (drop) {
+            for (const name of pool.getFileNames()) {
+                if (name.startsWith(`/${drop}/`)) {
+                    pool.unlink(name);
+                    console.info(`sqlite-worker: dropped ${name}`);
+                }
+            }
+        }
         return { sqlite3, pool };
     } catch (e) {
         throw new Error(`Can't open light-web's databases; is light-web open in another tab? (${e?.message ?? e})`);

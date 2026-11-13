@@ -111,7 +111,7 @@ fun LightOsShell() {
 
     fun open(tool: LightTool) {
         crash = null
-        CrashGuard.toolOpening(tool.name)
+        CrashGuard.toolOpening(tool)
         scope.launch {
             Assets.load(tool.assetPack) { done, total -> state = ShellState.Loading(tool, done, total) }
             // What the tool saved before: Android reads its files synchronously, so they're read in now.
@@ -132,7 +132,13 @@ fun LightOsShell() {
 
     // On a link to one tool (see onlyTool), it opens as soon as the shell is ready, unless the page
     // reloaded because that tool stopped: opening it again would stop it again, reloading forever.
-    var opening by remember { mutableStateOf(onlyTool?.takeUnless { it.name == CrashGuard.lastCrash?.tool }) }
+    // A tool whose stale databases the reload dropped opens again, from a link or not (see CrashGuard).
+    var opening by remember {
+        mutableStateOf(
+            onlyTool?.takeUnless { it.name == CrashGuard.lastCrash?.tool }
+                ?: tools.firstOrNull { it.name == CrashGuard.reopen },
+        )
+    }
     LaunchedEffect(state, opening) {
         val tool = opening
         if (state == ShellState.Home && tool != null) {

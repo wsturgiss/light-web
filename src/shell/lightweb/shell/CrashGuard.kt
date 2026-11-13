@@ -6,7 +6,9 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import lightweb.compat.JvmThread
+import lightweb.LightTool
 import lightweb.compat.WebFiles
+import lightweb.dropDatabasesOnNextLoad
 import org.w3c.dom.events.Event
 
 /**
@@ -22,17 +24,28 @@ import org.w3c.dom.events.Event
  *
  * Only while a tool is open (or opening): an exception in the shell itself is logged and left
  * alone, so a broken shell can't reload forever.
+ *
+ * A Room error saying the tool's stored database doesn't fit its schema (stored by an older build
+ * of the tool) isn't reported as a crash: the reload deletes that tool's databases before
+ * anything opens them (see lightweb.dropDatabasesOnNextLoad) and opens the tool again. Only
+ * once in a row: the same error straight after a drop is reported as a crash.
  */
 object CrashGuard {
     private const val KEY = "lightweb:crash"
+    private const val REOPEN_KEY = "lightweb:reopen"
 
-    private var openTool: String? = null
+    private var openTool: LightTool? = null
 
     /** Set by the last reload, if it was a crash: "<tool> stopped" and the error. */
     val lastCrash: Crash? = runCatching { sessionStorage.getItem(KEY) }.getOrNull()?.let { text ->
         runCatching { sessionStorage.removeItem(KEY) }
         val (tool, error) = text.split('\n', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
         Crash(tool, error)
+    }
+
+    /** Set by the last reload, if it dropped a tool's databases: that tool's name, to open again. */
+    val reopen: String? = runCatching { sessionStorage.getItem(REOPEN_KEY) }.getOrNull()?.also {
+        runCatching { sessionStorage.removeItem(REOPEN_KEY) }
     }
 
     class Crash(val tool: String, val error: String) {
@@ -46,8 +59,8 @@ object CrashGuard {
         window.addEventListener("unhandledrejection", ::onUncaught)
     }
 
-    fun toolOpening(name: String) {
-        openTool = name
+    fun toolOpening(tool: LightTool) {
+        openTool = tool
     }
 
     fun toolClosed() {
@@ -58,8 +71,15 @@ object CrashGuard {
         val tool = openTool ?: return
         openTool = null
         val error = describe(event)
-        runCatching { sessionStorage.setItem(KEY, "$tool\n$error") }
-        JvmThread.reportUncaught(RuntimeException(error))
+        // Once per tool: if the same error comes back after the drop, it's a crash like any other.
+        if (STALE_DATABASE.any { it in error } && reopen != tool.name) {
+            consoleError("${tool.name}'s stored database doesn't fit its schema; dropping it and opening ${tool.name} again:\n$error")
+            dropDatabasesOnNextLoad(tool.id)
+            runCatching { sessionStorage.setItem(REOPEN_KEY, tool.name) }
+        } else {
+            runCatching { sessionStorage.setItem(KEY, "${tool.name}\n$error") }
+            JvmThread.reportUncaught(RuntimeException(error))
+        }
         MainScope().launch {
             withTimeoutOrNull(FLUSH_TIMEOUT_MS) { WebFiles.flush() }
             window.location.reload()
@@ -67,6 +87,13 @@ object CrashGuard {
     }
 
     private const val FLUSH_TIMEOUT_MS = 2_000L
+
+    /** Room's messages when a stored database's version or tables don't match the tool's schema. */
+    private val STALE_DATABASE = listOf(
+        "Migration didn't properly handle",
+        "was required but not found",
+        "Room cannot verify the data integrity",
+    )
 }
 
 /** The stack (or message) of an `error` event's error, or an `unhandledrejection`'s reason. */
