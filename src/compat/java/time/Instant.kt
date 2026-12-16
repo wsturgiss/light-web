@@ -6,6 +6,7 @@ class Instant private constructor(internal val instant: kotlin.time.Instant) : C
     val epochSecond: Long get() = instant.epochSeconds
     fun minus(d: Duration) = Instant(instant - d.duration)
     fun plus(d: Duration) = Instant(instant + d.duration)
+    fun atZone(zone: ZoneId): ZonedDateTime = ZonedDateTime.of(instant, zone)
     override fun compareTo(other: Instant) = instant.compareTo(other.instant)
     override fun toString() = instant.toString()
     override fun equals(other: Any?) = other is Instant && other.instant == instant

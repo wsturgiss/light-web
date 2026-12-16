@@ -7,6 +7,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 
 /**
@@ -28,6 +29,7 @@ class LocalDate private constructor(internal val date: kotlinx.datetime.LocalDat
     fun minusWeeks(n: Long) = plusDays(-7 * n)
     fun isBefore(other: LocalDate) = this < other
     fun isAfter(other: LocalDate) = this > other
+    fun with(adjuster: java.time.temporal.TemporalAdjuster): LocalDate = adjuster.adjustInto(this)
     fun format(formatter: DateTimeFormatter): String = formatter.format(this)
 
     override fun compareTo(other: LocalDate) = date.compareTo(other.date)
@@ -53,6 +55,8 @@ class LocalDate private constructor(internal val date: kotlinx.datetime.LocalDat
             }
 
         fun now(): LocalDate = LocalDate(Clock.System.todayIn(TimeZone.currentSystemDefault()))
+        fun now(clock: java.time.Clock): LocalDate =
+            LocalDate(clock.instant().instant.toLocalDateTime(clock.zone.timeZone).date)
     }
 }
 

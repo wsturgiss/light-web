@@ -15,6 +15,7 @@ class LocalDateTime private constructor(internal val dateTime: kotlinx.datetime.
     override fun toString() = dateTime.toString()
 
     companion object {
+        internal fun of(dateTime: kotlinx.datetime.LocalDateTime): LocalDateTime = LocalDateTime(dateTime)
         fun now(): LocalDateTime = LocalDateTime(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()))
     }
 }

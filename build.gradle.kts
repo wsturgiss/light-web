@@ -49,6 +49,13 @@ fun toolPack(dir: File): Pack {
  * still match, or the build fails: that's how we find out upstream moved.
  */
 val rewrites = mapOf(
+    "dnd/com/wsturgiss/dnd/model/Character.kt" to listOf(
+        "newSkills.getOrDefault(s, Training.None)" to "(newSkills[s] ?: Training.None)",
+    ),
+    // On Kotlin/Wasm `java.lang.*` is not auto-imported.
+    "keyboard/com/thelightphone/lp3Keyboard/ui/viewmodel/TextFieldKeyboardCallback.kt" to listOf(
+        "Character.offsetByCodePoints(" to "java.lang.Character.offsetByCodePoints(",
+    ),
     // Java's platform types: on the JVM `uri.host` and `attrs.getValue(name)` are `String!`, which
     // Kotlin lets a tool use as nullable in one place and non-null in another. A stand-in has to
     // pick; ours keep Java's real nullability, so a tool's non-null uses get the `!!` the JVM
@@ -161,6 +168,13 @@ val syncUpstreamSources by tasks.registering(Sync::class) {
         exclude(
             "**/Lp3KeyboardView.kt",       // an Android View, for IMEs
             "**/HardwareKeyboardInput.kt", // reads Android InputDevices
+            "**/KeyboardSettings.kt",      // reads android.provider.Settings
+            "**/textentry/TextEntryClient.kt",
+            "**/textentry/TextEntryFileProvider.kt",
+            "**/textentry/TextEntryIntents.kt",
+            "**/textentry/TextEntryRequest.kt",
+            "**/textentry/TextEntrySessions.kt",
+            "**/textentry/TextSessionServer.kt",
         )
     }
     for (p in toolPacks) {
