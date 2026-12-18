@@ -48,6 +48,7 @@ src/compat   stand-ins for the android.* / java.* / androidx Android-only APIs �
 src/sdk      the SDK's client side, for the web (screens, host, assets) ────────────┼─> one Kotlin/Wasm
 src/shell    LightOS's part: the screen, the tool list, launching ─────────────────┤    module
 src/tools    per-tool web code: the crash test tool ───────────────────────────────┘
+src/replaced/<pack>  web versions of a tool's excluded files, synced in with that tool
 ```
 
 Room's KSP processor runs over the lot and adds each tool's database code. All of it is
@@ -102,9 +103,13 @@ Room needs, and KSP writes the `actual` into `wasmJsMain`.
   blocking SQLite. One browser tab per origin can hold the databases at a time (all light-web needs). Rows saved by earlier
   light-web versions (JSON in localStorage) are imported on first open.
 - **Files replaced on the web** (excluded from the sync, rewritten in `src/sdk`):
-  the SDK's `LightHapticFeedback` (`navigator.vibrate`) and `LightQrCodeScanner` (not
+  the SDK's `LightVibrator` (`navigator.vibrate`) and `LightCodeScanner` (not
   supported), the keyboard's `HardwareKeyboardInput` (browser key events instead of Android
-  input devices) and `Lp3KeyboardView` (an Android View; not needed).
+  input devices) and `Lp3KeyboardView` (an Android View; not needed). A tool's own files are
+  left out in `toolExcludes` (`build.gradle.kts`) and their web versions, at the same path under
+  `src/replaced/<pack>`, are synced in with the tool: light-amp's `StreamProxy` (a loopback
+  server; the browser fetches streams itself), AirPlay output (no speakers found), `Log` (to
+  the console) and `LatinLetters` (no ICU).
 - **Akkurat.** LP3s have it as a system font; a public page can't serve it under its licence, so
   SDK and keyboard text fall back to the default font. A licensed copy dropped into a pack's
   `res/font` as `akkuratll_regular.ttf` etc. is picked up, as the SDK does on Android.

@@ -1,16 +1,6 @@
 package android.graphics
 
-import androidx.compose.ui.graphics.ImageBitmap
 import org.jetbrains.compose.resources.decodeToImageBitmap
-
-/** A decoded image. On the web it's already the Compose bitmap; see `asImageBitmap`. */
-class Bitmap internal constructor(internal val image: ImageBitmap) {
-    val width: Int get() = image.width
-    val height: Int get() = image.height
-
-    /** Accepted and ignored: Skia keeps its own pixel format. */
-    enum class Config { ALPHA_8, RGB_565, ARGB_4444, ARGB_8888, RGBA_F16, HARDWARE }
-}
 
 object BitmapFactory {
     /**

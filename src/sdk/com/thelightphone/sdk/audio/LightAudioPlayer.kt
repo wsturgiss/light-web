@@ -1,6 +1,5 @@
 package com.thelightphone.sdk.audio
 
-import androidx.media3.common.PlaybackException
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,9 +10,8 @@ import kotlinx.coroutines.flow.first
 enum class LightAudioPlayerAvailability { Initializing, Ready, Released }
 
 /**
- * The SDK's player, with light-amp's additive patches (incremental queue edits, a start position,
- * repeat, gain, device volume, error and repeat callbacks), on a [WebAudioEngine]. It's ready at
- * once: there's no service to connect to.
+ * The SDK's player, with light-amp's additive patches (batch queue edits, a start position, repeat,
+ * gain, device volume), on a [WebAudioEngine]. It's ready at once: there's no service to connect to.
  *
  * Releasing an attached player stops its audio. Releasing a detached one leaves it playing, as the
  * SDK's audio service does; the next detached handle sees and controls the same playback.
@@ -25,25 +23,17 @@ class LightAudioPlayer internal constructor(
     private val _availability = MutableStateFlow(LightAudioPlayerAvailability.Ready)
     private var released = false
 
-    init {
-        engine.listener = this
-    }
-
     val positionMs: StateFlow<Long> = engine.positionMs.asStateFlow()
     val durationMs: StateFlow<Long> = engine.durationMs.asStateFlow()
     val isPlaying: StateFlow<Boolean> = engine.isPlaying.asStateFlow()
     val currentMediaItemIndex: StateFlow<Int> = engine.currentIndex.asStateFlow()
+    /** Queue entries visible to this player, including edits by another handle. */
+    val queue: StateFlow<List<LightQueueItem>> = engine.queue.asStateFlow()
     val error: StateFlow<LightAudioError?> = engine.error.asStateFlow()
     val availability: StateFlow<LightAudioPlayerAvailability> = _availability.asStateFlow()
 
     /** The page's playback level, 0..1. The browser can't set the computer's own volume. */
     val deviceVolume: StateFlow<Float> = engine.deviceVolume.asStateFlow()
-
-    /** Called when playback fails, with media3's error codes. */
-    var onPlaybackError: ((PlaybackException) -> Unit)? = null
-
-    /** Called when repeat-one wraps the current item. */
-    var onItemRepeated: (() -> Unit)? = null
 
     /** Per-track gain, 0..1, multiplied into the volume. */
     var playbackGain: Float = 1f
@@ -84,17 +74,41 @@ class LightAudioPlayer internal constructor(
     /** Seeks to [ms], clamped to the known duration (0 while it's unknown, as the SDK's). */
     fun seekTo(ms: Long) = ifLive { engine.seekTo(ms.coerceIn(0L, durationMs.value.coerceAtLeast(0L))) }
 
-    fun skipBack() = seekTo((positionMs.value - SKIP_INTERVAL_MS).coerceAtLeast(0))
-    fun skipForward() = seekTo(positionMs.value + SKIP_INTERVAL_MS)
     fun skipToNext() = ifLive { engine.skipToNext() }
     fun skipToPrevious() = ifLive { engine.skipToPrevious() }
 
+    /** Plays the item at [index] from its start; an index past the queue is ignored. */
+    fun seekToDefaultPosition(index: Int) {
+        require(index >= 0) { "Queue index must not be negative" }
+        ifLive { engine.seekToIndex(index) }
+    }
+
+    fun addMediaItem(item: LightAudioItem) = ifLive { engine.addItems(listOf(item)) }
+
+    /** Inserts [item] at [index], or at the end when [index] is past it. */
+    fun addMediaItem(index: Int, item: LightAudioItem) {
+        require(index >= 0) { "Queue index must not be negative" }
+        ifLive { engine.addItemAt(index, item) }
+    }
+
+    fun removeMediaItem(index: Int) {
+        require(index >= 0) { "Queue index must not be negative" }
+        ifLive { engine.removeItem(index) }
+    }
+
+    /** Moves the item at [fromIndex] to [toIndex], clamped to the last index. */
+    fun moveMediaItem(fromIndex: Int, toIndex: Int) {
+        require(fromIndex >= 0 && toIndex >= 0) { "Queue indices must not be negative" }
+        ifLive { engine.moveItem(fromIndex, toIndex.coerceAtMost(engine.itemCount - 1)) }
+    }
+
+    fun replaceMediaItem(index: Int, item: LightAudioItem) {
+        require(index >= 0) { "Queue index must not be negative" }
+        ifLive { if (index < engine.itemCount) engine.replaceRange(index, index + 1, listOf(item)) }
+    }
+
     fun addItems(items: List<LightAudioItem>) { if (items.isNotEmpty()) ifLive { engine.addItems(items) } }
-    fun addItemAt(index: Int, item: LightAudioItem) = ifLive { engine.addItemAt(index, item) }
     fun replaceRange(fromIndex: Int, toIndex: Int, items: List<LightAudioItem>) = ifLive { engine.replaceRange(fromIndex, toIndex, items) }
-    fun removeItem(index: Int) = ifLive { engine.removeItem(index) }
-    fun moveItem(from: Int, to: Int) = ifLive { engine.moveItem(from, to) }
-    fun seekToIndex(index: Int) = ifLive { engine.seekToIndex(index) }
 
     /** media3's constants: Player.REPEAT_MODE_OFF, _ONE or _ALL. */
     var repeatMode: Int
@@ -109,7 +123,6 @@ class LightAudioPlayer internal constructor(
         if (released) return
         released = true
         _availability.value = LightAudioPlayerAvailability.Released
-        if (engine.listener === this) engine.listener = null
         if (playback == LightAudioPlayback.Attached) engine.release()
     }
 
@@ -118,7 +131,6 @@ class LightAudioPlayer internal constructor(
     }
 
     private companion object {
-        const val SKIP_INTERVAL_MS = 15_000L
         const val MIN_SPEED = 0.1f
     }
 }

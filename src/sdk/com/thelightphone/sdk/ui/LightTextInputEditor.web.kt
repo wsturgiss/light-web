@@ -53,16 +53,17 @@ fun LightTextInputEditor(
     rightBottomBarItem: LightBottomBarItem? = null,
     showBackButton: Boolean = true,
     singleLine: Boolean = false,
-    initialCaps: Boolean = false,
+    autoCapitalize: Boolean = true,
+    password: Boolean = false,
     editorKey: Any = remember { Any() },
 ) = when (DeviceMode.current) {
     DeviceMode.Lp3 -> LightTextInputEditorLp3(
         title, state, onSubmit, onBack, keyboardOptionsFlow, modifier, submitLabel, submitIcon,
-        leftBottomBarItem, rightBottomBarItem, showBackButton, singleLine, initialCaps, editorKey,
+        leftBottomBarItem, rightBottomBarItem, showBackButton, singleLine, autoCapitalize, password, editorKey,
     )
     DeviceMode.Computer -> ComputerTextInputEditor(
         title, state, onSubmit, onBack, modifier, submitLabel, submitIcon,
-        leftBottomBarItem, rightBottomBarItem, showBackButton, singleLine, initialCaps,
+        leftBottomBarItem, rightBottomBarItem, showBackButton, singleLine, autoCapitalize,
     )
 }
 
@@ -99,7 +100,7 @@ private fun ComputerTextInputEditor(
     rightBottomBarItem: LightBottomBarItem?,
     showBackButton: Boolean,
     singleLine: Boolean,
-    initialCaps: Boolean,
+    autoCapitalize: Boolean,
 ) {
     val colors = LightThemeTokens.colors
     val focus = remember { FocusRequester() }
@@ -128,7 +129,7 @@ private fun ComputerTextInputEditor(
                         cursorBrush = SolidColor(colors.content),
                         lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
                         keyboardOptions = ComposeKeyboardOptions(
-                            capitalization = if (initialCaps) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+                            capitalization = if (autoCapitalize) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
                             imeAction = if (singleLine) ImeAction.Done else ImeAction.Default,
                         ),
                         onKeyboardAction = KeyboardActionHandler { if (singleLine) onSubmit(state.text) },

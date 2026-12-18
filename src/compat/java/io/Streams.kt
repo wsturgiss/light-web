@@ -112,6 +112,9 @@ open class FilterInputStream(protected val `in`: InputStream) : InputStream() {
     override fun close() = `in`.close()
 }
 
+/** Reads pass straight through: every stream here is already in memory. */
+class BufferedInputStream(input: InputStream, @Suppress("UNUSED_PARAMETER") size: Int = 8192) : FilterInputStream(input)
+
 abstract class OutputStream : Closeable, Flushable {
     abstract fun write(b: Int)
     open fun write(b: ByteArray) = write(b, 0, b.size)

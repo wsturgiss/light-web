@@ -1,18 +1,24 @@
 package java.net
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import java.security.cert.CertificateException
+import org.khronos.webgl.Uint8Array
+import org.khronos.webgl.set
 
 open class MalformedURLException(message: String? = null) : IOException(message)
 open class SocketException(message: String? = null) : IOException(message)
 open class ConnectException(message: String? = null) : SocketException(message)
 open class UnknownHostException(message: String? = null) : IOException(message)
 open class SocketTimeoutException(message: String? = null) : IOException(message)
+open class UnknownServiceException(message: String? = null) : IOException(message)
+open class ProtocolException(message: String? = null) : IOException(message)
 
 /** `java.net.URL`, for opening a connection. */
 class URL(spec: String) {
@@ -21,6 +27,9 @@ class URL(spec: String) {
     } catch (e: URISyntaxException) {
         throw MalformedURLException(e.message)
     }
+
+    /** [spec] resolved against [context], as a relative link in a page at [context]. */
+    constructor(context: URL?, spec: String) : this(resolveAgainst(context, spec))
 
     val protocol: String get() = uri.scheme!!
     val host: String get() = uri.host.orEmpty()
@@ -40,9 +49,18 @@ class URL(spec: String) {
     override fun hashCode() = uri.hashCode()
 }
 
+private fun resolveAgainst(context: URL?, spec: String): String = try {
+    context?.toURI()?.resolve(spec)?.toString() ?: spec
+} catch (e: URISyntaxException) {
+    throw MalformedURLException(e.message)
+}
+
 abstract class URLConnection(val url: URL) {
     var connectTimeout: Int = 0
     var readTimeout: Int = 0
+    /** Whether the request has a body, written to [outputStream]. */
+    var doOutput: Boolean = false
+    open val outputStream: OutputStream get() = throw UnknownServiceException("protocol doesn't support output")
     abstract fun connect()
     abstract fun setRequestProperty(key: String, value: String?)
     abstract fun getHeaderField(name: String): String?
@@ -62,6 +80,7 @@ abstract class HttpURLConnection(url: URL) : URLConnection(url) {
 
     companion object {
         const val HTTP_OK = 200
+        const val HTTP_PARTIAL = 206
         const val HTTP_MOVED_PERM = 301
         const val HTTP_MOVED_TEMP = 302
         const val HTTP_SEE_OTHER = 303
@@ -75,7 +94,7 @@ abstract class HttpURLConnection(url: URL) : URLConnection(url) {
 }
 
 /**
- * A GET over a synchronous XMLHttpRequest: Android code fetches with a blocking call, and a page
+ * A request over a synchronous XMLHttpRequest: Android code fetches with a blocking call, and a page
  * has no thread to block, so the page waits until the response is in.
  *
  * Through light-web's dev server (tool/serve.mjs) a request goes to its `/proxy`, which fetches
@@ -92,16 +111,33 @@ private class WebHttpURLConnection(url: URL) : HttpURLConnection(url) {
     private var headers: Map<String, String> = emptyMap()
     private var body = ByteArray(0)
     private var connected = false
+    private var requestBody: ByteArrayOutputStream? = null
 
     override fun setRequestProperty(key: String, value: String?) {
         if (value == null) requestHeaders.remove(key) else requestHeaders[key] = value
     }
 
+    /** As Java's: written before the request is sent, which reading the response does. */
+    override val outputStream: OutputStream get() {
+        if (!doOutput) throw ProtocolException("cannot write to a URLConnection if doOutput=false - call setDoOutput(true)")
+        if (connected) throw ProtocolException("cannot write request body after response has been read")
+        // As Java's, a body turns a GET into a POST.
+        if (requestMethod == "GET") requestMethod = "POST"
+        return requestBody ?: ByteArrayOutputStream().also { requestBody = it }
+    }
+
     override fun connect() {
         if (connected) return
-        if (requestMethod != "GET") throw IOException("Only GET is supported on the web")
         val proxied = lightweb.compat.WebHttp.proxied
-        val result = xhrGet(url.toString(), proxied, requestHeaders["User-Agent"].orEmpty())
+        val names = JsArray<JsString>()
+        val values = JsArray<JsString>()
+        for ((name, value) in requestHeaders) {
+            if (name.equals("User-Agent", ignoreCase = true)) continue
+            names[names.length] = name.toJsString()
+            values[values.length] = value.toJsString()
+        }
+        val sent = requestBody?.toByteArray()?.let { bytes -> Uint8Array(bytes.size).also { a -> bytes.forEachIndexed { i, b -> a[i] = b } } }
+        val result = xhr(requestMethod, url.toString(), proxied, requestHeaders["User-Agent"].orEmpty(), names, values, sent)
         resultError(result)?.let { kind -> throw failure(kind, resultMessage(result)) }
         status = resultStatus(result)
         headers = parseHeaders(resultHeaders(result))
@@ -148,16 +184,20 @@ private fun parseHeaders(raw: String): Map<String, String> = raw.split("\r\n").m
     if (colon <= 0) null else line.substring(0, colon).trim().lowercase() to line.substring(colon + 1).trim()
 }.toMap()
 
-private fun xhrGet(url: String, viaProxy: Boolean, userAgent: String): JsAny = js(
+private fun xhr(
+    method: String, url: String, viaProxy: Boolean, userAgent: String,
+    names: JsArray<JsString>, values: JsArray<JsString>, body: Uint8Array?,
+): JsAny = js(
     """{
         const x = new XMLHttpRequest();
-        x.open('GET', viaProxy ? '/proxy?url=' + encodeURIComponent(url) : url, false);
+        x.open(method, viaProxy ? '/proxy?url=' + encodeURIComponent(url) : url, false);
         x.overrideMimeType('text/plain; charset=x-user-defined');
         // The proxy answers only requests carrying this: other sites can't send it (see tool/serve.mjs).
         if (viaProxy) x.setRequestHeader('X-Lightweb-Proxy', '1');
         if (viaProxy && userAgent) x.setRequestHeader('X-Proxy-User-Agent', userAgent);
+        for (let i = 0; i < names.length; i++) x.setRequestHeader(viaProxy ? 'X-Proxy-H-' + names[i] : names[i], values[i]);
         try {
-            x.send();
+            x.send(body !== null && method !== 'GET' && method !== 'HEAD' ? body : null);
         } catch (e) {
             return { error: 'unreachable', message: String(e && e.message || e) };
         }

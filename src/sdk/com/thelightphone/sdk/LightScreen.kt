@@ -72,4 +72,6 @@ class SealedLightContext internal constructor(internal val host: LightToolHost) 
 
 
 /** Wraps the host so user code can pass it around without reaching into it, as on Android. */
-class SealedLightActivity(internal val activity: LightToolHost)
+class SealedLightActivity(internal val activity: LightToolHost) {
+    val vibrator: LightVibrator by lazy { ContextLightVibrator(android.content.WebContext) }
+}
