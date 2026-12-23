@@ -13,7 +13,7 @@ import kotlinx.datetime.format.char
 
 /**
  * `DateTimeFormatter.ofPattern` in English, as a kotlinx-datetime format: y/u (yy two-digit), M/L
- * (number, MMM short name, MMMM full), d, D, E (EEE short, EEEE full), H, m, s, and quoted
+ * (number, MMM short name, MMMM full), d, D, E (EEE short, EEEE full), H, h, a, m, s, and quoted
  * literals. A letter it doesn't know fails here, when the pattern is made, as Java's does; a
  * pattern with a time in it can't format a [LocalDate], as Java's can't.
  */
@@ -68,7 +68,7 @@ private fun walkPattern(pattern: String, letter: (c: Char, n: Int) -> Unit, lite
 
 private fun hasTimeLetter(pattern: String): Boolean {
     var found = false
-    walkPattern(pattern, { c, _ -> if (c in "Hms") found = true }, {})
+    walkPattern(pattern, { c, _ -> if (c in "Hhmsa") found = true }, {})
     return found
 }
 
@@ -96,6 +96,8 @@ private fun DateTimeFormatBuilder.WithDateTime.javaPattern(pattern: String) =
         val pad = if (n >= 2) Padding.ZERO else Padding.NONE
         when (c) {
             'H' -> hour(pad)
+            'h' -> amPmHour(pad)
+            'a' -> amPmMarker("AM", "PM")
             'm' -> minute(pad)
             's' -> second(pad)
             else -> dateLetter(c, n, pattern)
